@@ -17,6 +17,8 @@
   a { color: inherit; text-decoration: none; text-transform: uppercase; }
   a:hover { text-decoration: underline; text-underline-offset: 4px; }
   a:focus-visible { outline: 2px solid var(--texte); outline-offset: 3px; }
+  a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+  .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* ===== EN-TÊTE : identique sur toutes les pages ===== */
   header {
@@ -33,9 +35,25 @@
   }
   .logo:hover { text-decoration: none; }
 
-  /* ===== CONTENU ===== */
-  main { flex: 1; display: flex; justify-content: center; padding: 4rem 1.5rem; }
-  main img { display: block; width: min(413px, 100%); height: auto; background: var(--gris); }
+  /* ===== ENCART DU CODE ===== */
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 3rem 1.5rem 5rem; }
+  form { display: flex; flex-direction: column; align-items: center; gap: 1rem; width: min(18rem, 100%); }
+  input {
+    width: 100%; padding: .7rem .8rem;
+    border: 1px solid var(--texte); border-radius: 0;
+    background: var(--fond); color: var(--texte);
+    font: inherit; font-size: 16px; letter-spacing: .15em; text-align: center;
+  }
+  input::placeholder { color: var(--texte); opacity: .45; letter-spacing: .15em; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--texte); outline-offset: 3px; }
+  button {
+    padding: .6rem 2rem; border: 1px solid var(--texte); border-radius: 0;
+    background: var(--fond); color: var(--texte);
+    font: inherit; text-transform: uppercase; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: var(--texte); color: var(--fond); }
+  button:disabled { opacity: .5; cursor: wait; }
+  #msg { min-height: 1.5em; font-size: 12px; text-transform: uppercase; text-align: center; }
 
   /* ===== BAS DE PAGE ===== */
   footer {
@@ -54,7 +72,7 @@
 </head>
 <body>
 
-<!-- ===== EN-TÊTE : remplace chaque "#" par ton lien. Copie ce bloc à l'identique sur toutes les pages. ===== -->
+<!-- ===== EN-TÊTE : identique sur toutes les pages ===== -->
 <header>
   <nav class="gauche" aria-label="Écouter">
     <a href="https://open.spotify.com/intl-fr/artist/325TvGrXGiOWECHMXRsXVQ?si=GiVhBsJ_SMGoMLQfFdkCOQ&nd=1" target="_blank" rel="noopener">Spotify</a>
@@ -62,24 +80,75 @@
     <a href="https://link.deezer.com/s/349Lmwk4RWgUCjjK2O7vl" target="_blank" rel="noopener">Deezer</a>
     <a href="https://griseshop.com/" target="_blank" rel="noopener">T-Shirts</a>
   </nav>
-  <a class="logo" href="index.html" style="padding:0;background:none"><img src="logo.png" alt="TON NOM" style="display:block;height:30px"></a>
+  <a class="logo" href="index.html" style="padding:0;background:none"><img src="logo.png" alt="grise" style="display:block;height:30px"></a>
   <nav class="droite" aria-label="Réseaux sociaux">
-    <a href="passworld.html">Passworld</a>
+    <a href="index.html" aria-current="page">Passworld</a>
     <a href="https://www.instagram.com/grisenorse/" target="_blank" rel="noopener">Instagram</a>
     <a href="https://www.tiktok.com/@grisenorse?lang=fr" target="_blank" rel="noopener">TikTok</a>
     <a href="https://www.youtube.com/@grisenorse" target="_blank" rel="noopener">YouTube</a>
   </nav>
 </header>
 
-<!-- ===== PHOTO CENTRALE : remplace "photo-accueil.jpg" par ta photo (format portrait conseillé) ===== -->
 <main>
-  <img src="photo-accueil.jpg" alt="grise">
+  <h1 class="cache">Passworld</h1>
+  <form id="formulaire" autocomplete="off">
+    <label class="cache" for="code">Code</label>
+    <input id="code" type="text" placeholder="CODE" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" autofocus>
+    <button id="bouton" type="submit">Entrer</button>
+    <p id="msg" role="status" aria-live="polite"></p>
+  </form>
 </main>
 
 <footer>
   <a href="mailto:noiremusique100@gmail.com">Contact</a>
   <span>© 2026 grise. Tous droits réservés</span>
 </footer>
+
+<script>
+// <crypto>
+const SEL = "grise-passworld-v1";
+const ITER = 300000;
+const enc = new TextEncoder();
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const norm = (s) => s.trim().toLowerCase();
+async function derive(code) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(norm(code)), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(SEL), iterations: ITER, hash: "SHA-256" }, base, 512));
+  return { keyBytes: bits.slice(0, 32), id: hex(bits.slice(32, 44)) };
+}
+// </crypto>
+
+// Le code donne le nom du fichier à chercher, puis la clé pour le déchiffrer.
+async function ouvrir(code) {
+  const { keyBytes, id } = await derive(code);
+  const r = await fetch(new URL(id + ".dat", location.href), { cache: "no-store" });
+  if (!r.ok) return false;
+  const data = new Uint8Array(await r.arrayBuffer());
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const clair = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
+  document.open();
+  document.write(new TextDecoder().decode(clair));
+  document.close();
+  return true;
+}
+
+const champ = document.getElementById("code");
+const bouton = document.getElementById("bouton");
+const msg = document.getElementById("msg");
+
+document.getElementById("formulaire").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!norm(champ.value)) return;
+  if (!window.crypto || !crypto.subtle) { msg.textContent = "Ouvre le site en https."; return; }
+  bouton.disabled = true;
+  msg.textContent = "…";
+  let ok = false;
+  try { ok = await ouvrir(champ.value); } catch (err) { ok = false; }
+  if (!ok) { msg.textContent = "Code incorrect"; champ.select(); }
+  bouton.disabled = false;
+});
+</script>
 
 </body>
 </html>
